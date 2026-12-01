@@ -37,15 +37,20 @@ class JobScore(BaseModel):
     reason: str
     apply_recommendation: bool
 
-
 def _build_user_message(resume_text, job, cfg):
     skills = cfg["skills"]
+    home = cfg["location"]["home_city"]
     prefs = (
         f"Must-have skills: {', '.join(skills['must_have'])}\n"
         f"Nice-to-have skills: {', '.join(skills['nice_to_have'])}\n"
         f"Deal-breakers: {', '.join(cfg['deal_breakers'])}\n"
         f"Max years of experience the candidate is willing to be asked for: "
-        f"{cfg['search']['max_years_required']}"
+        f"{cfg['search']['max_years_required']}\n"
+        f"Location rule: the candidate lives in {home}. Jobs in or near {home} may be "
+        f"on-site, hybrid, or remote. A job anywhere else is acceptable ONLY if the posting "
+        f"clearly says it is fully remote. For out-of-area jobs that are hybrid, on-site, or "
+        f"unclear about being fully remote, set apply_recommendation to false and list the "
+        f"location problem in gaps."
     )
     description = str(job["description"])[:4000]
     return (
@@ -58,7 +63,6 @@ def _build_user_message(resume_text, job, cfg):
         f"Description: {description}\n"
         f"</job_posting>"
     )
-
 
 def _parse_json(text):
     """Pull the JSON object out of the model's reply, tolerating stray fences."""

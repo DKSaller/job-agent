@@ -48,10 +48,11 @@ search:
     - "Volunteer"
     - "Engineer"
   max_years_required: 5
-  max_posting_age_days: 7
+  max_posting_age_days: 2
 
 location:
   home_city: "Anywhere, USA"
+  home_state: "Tennessee"
   commute_radius_miles: 45
   allow_remote: true
   remote_us_only: true

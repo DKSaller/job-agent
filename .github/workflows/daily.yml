@@ -2,7 +2,8 @@ name: Daily job digest
 
 on:
   schedule:
-    - cron: "0 12 * * *"
+    - cron: "17 0 * * *"
+      timezone: "America/Chicago"
   workflow_dispatch:
 
 jobs:
@@ -24,8 +25,8 @@ jobs:
         uses: actions/cache@v4
         with:
           path: data/jobs.sqlite
-          key: jobs-db-${{ github.run_id }}
-          restore-keys: jobs-db-
+          key: jobs-db-v2-${{ github.run_id }}
+          restore-keys: jobs-db-v2-
 
       - name: Write config and resume
         env:

@@ -2,7 +2,12 @@ import argparse
 
 from src import store
 from src.config import load_config
-from src.fetch_jobs import apply_basic_filters, apply_title_filter, fetch_jobs
+from src.fetch_jobs import (
+    apply_basic_filters,
+    apply_location_filter,
+    apply_title_filter,
+    fetch_jobs,
+)
 from src.notify import build_digest, send_digest
 from src.resume_parser import load_resume_text
 from src.scorer import score_jobs
@@ -14,9 +19,13 @@ def run(max_jobs=None, send=True):
 
     raw = fetch_jobs(cfg)
     basic = apply_basic_filters(raw, cfg)
-    kept, _ = apply_title_filter(basic, cfg)
-    new = store.filter_unseen(kept)
-    print(f"{len(raw)} fetched, {len(kept)} passed filters, {len(new)} not seen before.")
+    titled, _ = apply_title_filter(basic, cfg)
+    located, _ = apply_location_filter(titled, cfg)
+    new = store.filter_unseen(located)
+    print(
+        f"{len(raw)} fetched, {len(titled)} passed title filters, "
+        f"{len(located)} passed location filter, {len(new)} not seen before."
+    )
 
     scored = score_jobs(new, resume, cfg, max_jobs=max_jobs)
     saved = store.save_scored(scored)

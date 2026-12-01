@@ -1,6 +1,7 @@
 import os
-import time
 import re
+import time
+
 import pandas as pd
 import requests
 from dotenv import load_dotenv
@@ -11,6 +12,9 @@ load_dotenv()
 
 BASE_URL = "https://api.adzuna.com/v1/api/jobs/us/search/1"
 MILES_TO_KM = 1.609
+
+REMOTE_PATTERN = r"\b(?:remote(?:ly)?|work from home|work-from-home|telecommut\w*|wfh)\b"
+IN_PERSON_PATTERN = r"\b(?:hybrid|on-?site|on site|in-?office|in office|office-based)\b"
 
 
 def _search_adzuna(what, where=None, distance_km=None, max_days=7, remote_only=False):
@@ -48,13 +52,18 @@ def _search_adzuna(what, where=None, distance_km=None, max_days=7, remote_only=F
     # Deliberately omit the URL: it contains the API key
     raise requests.RequestException(f"Adzuna request failed: {last_error}")
 
-def _normalize(raw_job, source="adzuna"):
+
+def _normalize(raw_job, search_type, source="adzuna"):
     """Convert one Adzuna result into our standard job format."""
+    location = raw_job.get("location") or {}
+    area = location.get("area") or []
     return {
         "job_id": f"{source}-{raw_job.get('id')}",
         "title": raw_job.get("title", ""),
         "company": (raw_job.get("company") or {}).get("display_name", ""),
-        "location": (raw_job.get("location") or {}).get("display_name", ""),
+        "location": location.get("display_name", ""),
+        "state": area[1] if len(area) > 1 else "",
+        "search_type": search_type,
         "description": raw_job.get("description", ""),
         "url": raw_job.get("redirect_url", ""),
         "date_posted": raw_job.get("created", ""),
@@ -77,7 +86,7 @@ def fetch_jobs(cfg):
         # Local search around home city
         try:
             for r in _search_adzuna(title, loc["home_city"], distance_km, max_days):
-                rows.append(_normalize(r))
+                rows.append(_normalize(r, "local"))
         except requests.RequestException as e:
             print(f"Local search failed for '{title}': {e}")
         time.sleep(1)
@@ -86,7 +95,7 @@ def fetch_jobs(cfg):
         if loc["allow_remote"]:
             try:
                 for r in _search_adzuna(title, max_days=max_days, remote_only=True):
-                    rows.append(_normalize(r))
+                    rows.append(_normalize(r, "remote"))
             except requests.RequestException as e:
                 print(f"Remote search failed for '{title}': {e}")
             time.sleep(1)
@@ -94,6 +103,9 @@ def fetch_jobs(cfg):
     df = pd.DataFrame(rows)
     if df.empty:
         return df
+    # "local" sorts before "remote", and drop_duplicates keeps the first copy,
+    # so a job found by both searches is treated as local.
+    df = df.sort_values("search_type", kind="stable")
     return df.drop_duplicates(subset="job_id").reset_index(drop=True)
 
 
@@ -117,6 +129,7 @@ def apply_basic_filters(df, cfg):
 
     return df.reset_index(drop=True)
 
+
 def apply_title_filter(df, cfg):
     """Keep titles with an analyst-type word; drop developer or off-domain titles."""
     if df.empty:
@@ -137,6 +150,35 @@ def apply_title_filter(df, cfg):
 
     return df[keep].reset_index(drop=True), df[~keep].reset_index(drop=True)
 
+
+def apply_location_filter(df, cfg):
+    """Keep jobs near home; keep out-of-area jobs only if clearly fully remote.
+
+    Returns (kept, dropped) so you can audit what was removed.
+    """
+    if df.empty:
+        return df, df
+
+    loc = cfg["location"]
+    home_state = str(loc.get("home_state", "")).lower()
+
+    # Found by the local search, and in the home state (or state unknown)
+    state = df["state"].fillna("").str.lower()
+    is_local = (df["search_type"] == "local") & ((state == "") | (state == home_state))
+
+    # Everything else must mention remote and must not mention in-person work
+    text = df["title"].fillna("") + " " + df["location"].fillna("") + " " + df["description"].fillna("")
+    mentions_remote = text.str.contains(REMOTE_PATTERN, case=False, regex=True)
+    mentions_in_person = text.str.contains(IN_PERSON_PATTERN, case=False, regex=True)
+    fully_remote = mentions_remote & ~mentions_in_person
+
+    keep = is_local.copy()
+    if loc.get("allow_remote", True):
+        keep |= fully_remote
+
+    return df[keep].reset_index(drop=True), df[~keep].reset_index(drop=True)
+
+
 if __name__ == "__main__":
     cfg = load_config()
     raw = fetch_jobs(cfg)
@@ -146,9 +188,12 @@ if __name__ == "__main__":
     print(f"{len(filtered)} remain after basic filters.")
 
     kept, dropped = apply_title_filter(filtered, cfg)
-    print(f"{len(kept)} remain after title filter ({len(dropped)} dropped).\n")
+    print(f"{len(kept)} remain after title filter ({len(dropped)} dropped).")
 
-    print("--- Sample of DROPPED titles (check for good jobs lost) ---")
-    print(dropped["title"].value_counts().head(25).to_string())
-    print("\n--- Sample of KEPT titles ---")
-    print(kept["title"].value_counts().head(25).to_string())
+    located, off_area = apply_location_filter(kept, cfg)
+    print(f"{len(located)} remain after location filter ({len(off_area)} dropped).\n")
+
+    print("--- DROPPED by location (check for good jobs lost) ---")
+    print(off_area[["title", "company", "location", "state"]].head(25).to_string())
+    print("\n--- KEPT by location ---")
+    print(located[["title", "company", "location", "search_type"]].head(25).to_string())
