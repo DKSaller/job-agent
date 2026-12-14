@@ -57,6 +57,7 @@ location:
   allow_remote: true
   remote_us_only: true
   allow_hybrid: true
+  local_keywords: ["nashville", "franklin", "brentwood", "murfreesboro"]
 
 compensation:
   min_salary: 80000
@@ -79,11 +80,12 @@ scoring:
   model: "claude-haiku-5-5"
   max_jobs_per_run: 40
 
-enrichment:
+boards:
   enabled: true
-  min_score: 45
-  max_per_run: 15
-  skip_domains:
-    - "linkedin.com"
-    - "indeed.com"
-    - "glassdoor.com"
+  max_age_days: 7
+  max_detail_fetches: 40
+  greenhouse:
+    - "stripe"
+    - "databricks"
+  lever:
+    - "palantir"

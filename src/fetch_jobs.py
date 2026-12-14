@@ -161,16 +161,31 @@ def apply_location_filter(df, cfg):
 
     loc = cfg["location"]
     home_state = str(loc.get("home_state", "")).lower()
+    city = str(loc.get("home_city", "")).split(",")[0].strip().lower()
+    local_words = [w.lower() for w in loc.get("local_keywords", [city]) if w]
 
-    # Found by the local search, and in the home state (or state unknown)
     state = df["state"].fillna("").str.lower()
-    is_local = (df["search_type"] == "local") & ((state == "") | (state == home_state))
+    place = df["location"].fillna("").str.lower()
+    if "workplace" in df.columns:
+        workplace = df["workplace"].fillna("").str.lower()
+    else:
+        workplace = pd.Series("", index=df.index)
 
-    # Everything else must mention remote and must not mention in-person work
+    # Adzuna: found by the local search, in the home state (or state unknown).
+    # Company boards: the location text names the home city or a nearby town.
+    adzuna_local = (df["search_type"] == "local") & ((state == "") | (state == home_state))
+    board_local = (df["search_type"] == "board") & place.apply(
+        lambda p: any(w in p for w in local_words)
+    )
+    is_local = adzuna_local | board_local
+
+    # Everything else must be clearly fully remote. An explicit workplace type
+    # from the job board wins; otherwise fall back to keywords in the text.
     text = df["title"].fillna("") + " " + df["location"].fillna("") + " " + df["description"].fillna("")
     mentions_remote = text.str.contains(REMOTE_PATTERN, case=False, regex=True)
     mentions_in_person = text.str.contains(IN_PERSON_PATTERN, case=False, regex=True)
-    fully_remote = mentions_remote & ~mentions_in_person
+    explicit = workplace.isin(["remote", "hybrid", "on-site", "onsite"])
+    fully_remote = (workplace == "remote") | (~explicit & mentions_remote & ~mentions_in_person)
 
     keep = is_local.copy()
     if loc.get("allow_remote", True):

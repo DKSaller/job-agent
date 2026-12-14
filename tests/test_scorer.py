@@ -39,10 +39,10 @@ def test_user_message_has_location_rule_and_truncates_long_descriptions(cfg):
         "title": "Data Analyst",
         "company": "Acme",
         "location": "Boston",
-        "description": "x" * 5000,
+        "description": "x" * 9000,
     }
     msg = _build_user_message("resume text", job, cfg)
     assert "Location rule" in msg
     assert "Nashville, TN" in msg
     assert "<job_posting>" in msg
-    assert "x" * 4001 not in msg
+    assert "x" * 8001 not in msg

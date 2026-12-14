@@ -58,7 +58,7 @@ def _build_user_message(resume_text, job, cfg):
         f"unclear about being fully remote, set apply_recommendation to false and list the "
         f"location problem in gaps."
     )
-    description = str(job["description"])[:4000]
+    description = str(job["description"])[:8000]
     return (
         f"<resume>\n{resume_text}\n</resume>\n\n"
         f"<candidate_preferences>\n{prefs}\n</candidate_preferences>\n\n"

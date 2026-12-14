@@ -119,3 +119,24 @@ def test_filters_handle_empty_input(cfg):
     assert kept.empty and dropped.empty
     kept, dropped = apply_location_filter(empty, cfg)
     assert kept.empty and dropped.empty
+
+
+
+def test_board_job_in_home_city_kept_even_if_hybrid(cfg, make_jobs):
+    df = make_jobs({
+        "search_type": "board", "state": "",
+        "location": "Nashville, TN (Hybrid)", "workplace": "",
+    })
+    kept, _ = apply_location_filter(df, cfg)
+    assert len(kept) == 1
+
+
+def test_board_job_elsewhere_needs_explicit_remote(cfg, make_jobs):
+    base = {"search_type": "board", "state": "", "location": "Austin, TX"}
+    df = make_jobs(
+        {**base, "workplace": "remote"},
+        {**base, "workplace": "hybrid"},
+        {**base, "workplace": ""},
+    )
+    kept, _ = apply_location_filter(df, cfg)
+    assert list(kept["job_id"]) == ["adzuna-0"]
