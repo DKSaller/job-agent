@@ -78,3 +78,12 @@ digest:
 scoring:
   model: "claude-haiku-5-5"
   max_jobs_per_run: 40
+
+enrichment:
+  enabled: true
+  min_score: 45
+  max_per_run: 15
+  skip_domains:
+    - "linkedin.com"
+    - "indeed.com"
+    - "glassdoor.com"

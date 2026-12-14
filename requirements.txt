@@ -6,3 +6,4 @@ anthropic
 pydantic
 pdfplumber
 pytest
+beautifulsoup4
