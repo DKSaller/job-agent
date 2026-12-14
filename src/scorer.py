@@ -3,7 +3,13 @@ import re
 import time
 
 import pandas as pd
-from anthropic import Anthropic
+from anthropic import (
+    Anthropic,
+    AuthenticationError,
+    BadRequestError,
+    NotFoundError,
+    PermissionDeniedError,
+)
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field, ValidationError
 
@@ -74,7 +80,11 @@ def _parse_json(text):
 
 
 def score_one(client, model, resume_text, job, cfg, retries=2):
-    """Score a single job. Returns a JobScore, or None if it keeps failing."""
+    """Score a single job. Returns a JobScore, or None if it keeps failing.
+
+    Errors that retrying can't fix (bad key, bad model name, no credit)
+    raise immediately so the whole run fails with a clear message.
+    """
     message = _build_user_message(resume_text, job, cfg)
     for attempt in range(retries + 1):
         try:
@@ -89,11 +99,23 @@ def score_one(client, model, resume_text, job, cfg, retries=2):
             return JobScore(**data)
         except (ValueError, ValidationError, json.JSONDecodeError) as e:
             print(f"  Bad reply for '{job['title']}' (attempt {attempt + 1}): {e}")
+        except (AuthenticationError, PermissionDeniedError, NotFoundError) as e:
+            raise RuntimeError(
+                f"Anthropic rejected the request ({type(e).__name__}). "
+                "Check the ANTHROPIC_API_KEY secret and the model name in config.yaml."
+            ) from None
+        except BadRequestError as e:
+            if "credit" in str(e).lower():
+                raise RuntimeError(
+                    "Anthropic says the credit balance is too low. "
+                    "Add credit in the console."
+                ) from None
+            print(f"  Bad request for '{job['title']}': {e}")
+            return None
         except Exception as e:
             print(f"  API error for '{job['title']}' (attempt {attempt + 1}): {e}")
             time.sleep(2 * (attempt + 1))
     return None
-
 
 def score_jobs(df, resume_text, cfg, max_jobs=None):
     """Score each job in the DataFrame and return it with score columns added."""
