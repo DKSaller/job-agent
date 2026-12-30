@@ -6,12 +6,23 @@ on:
       timezone: "America/Chicago"
   workflow_dispatch:
 
+concurrency:
+  group: job-agent-data
+  cancel-in-progress: false
+
 jobs:
   digest:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+
+      - name: Check out private data repo
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ github.repository_owner }}/job-agent-data
+          token: ${{ secrets.DATA_REPO_TOKEN }}
+          path: data-repo
 
       - uses: actions/setup-python@v6
         with:
@@ -21,14 +32,7 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
-      - name: Restore job database
-        uses: actions/cache@v6
-        with:
-          path: data/jobs.sqlite
-          key: jobs-db-v2-${{ github.run_id }}
-          restore-keys: jobs-db-v2-
-
-      - name: Write config and resume
+      - name: Write config, resume, and saved data
         env:
           CONFIG_YAML: ${{ secrets.CONFIG_YAML }}
           RESUME_TEXT: ${{ secrets.RESUME_TEXT }}
@@ -36,6 +40,8 @@ jobs:
           mkdir -p data
           printf '%s' "$CONFIG_YAML" > config.yaml
           printf '%s' "$RESUME_TEXT" > data/resume.txt
+          [ -f data-repo/jobs.sqlite ] && cp data-repo/jobs.sqlite data/jobs.sqlite || true
+          [ -f data-repo/decisions.csv ] && cp data-repo/decisions.csv data/decisions.csv || true
 
       - name: Run job agent
         env:
@@ -45,3 +51,20 @@ jobs:
           EMAIL_ADDRESS: ${{ secrets.EMAIL_ADDRESS }}
           EMAIL_APP_PASSWORD: ${{ secrets.EMAIL_APP_PASSWORD }}
         run: python -m src.main
+
+      - name: Save database to private data repo
+        if: always()
+        working-directory: data-repo
+        run: |
+          [ -f ../data/jobs.sqlite ] || exit 0
+          cp ../data/jobs.sqlite jobs.sqlite
+          git config user.name "job-agent"
+          git config user.email "job-agent@users.noreply.github.com"
+          git add jobs.sqlite
+          if git diff --cached --quiet; then
+            echo "No database changes."
+            exit 0
+          fi
+          git commit -m "Update database $(date -u +%F)"
+          git pull --rebase
+          git push
