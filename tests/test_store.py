@@ -100,3 +100,21 @@ def test_old_database_gets_the_new_columns():
     columns = {row[1] for row in conn.execute("PRAGMA table_info(jobs)")}
     conn.close()
     assert {"decided_at", "note"} <= columns
+
+
+
+def test_feedback_examples_split_applied_and_skipped_newest_first(tmp_path):
+    store.save_scored(pd.DataFrame([scored_row(x) for x in "abcd"]))
+    path = tmp_path / "decisions.csv"
+    path.write_text(
+        "job_id,status,decided_at,note\n"
+        "a,applied,2026-12-01T09:00:00+00:00,\n"
+        "b,skipped,2026-12-02T09:00:00+00:00,too senior\n"
+        "c,skipped,2026-12-03T09:00:00+00:00,wrong industry\n"
+        "d,rejected,2026-12-04T09:00:00+00:00,\n",
+        encoding="utf-8",
+    )
+    store.apply_decisions(path)
+    positive, negative = store.get_feedback_examples(limit_each=5)
+    assert len(positive) == 1
+    assert [e["note"] for e in negative] == ["wrong industry", "too senior"]

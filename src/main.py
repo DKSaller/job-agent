@@ -16,6 +16,7 @@ from src.fetch_jobs import (
 from src.notify import build_digest, send_digest
 from src.resume_parser import load_resume_text
 from src.scorer import score_jobs
+from src.feedback import build_feedback
 
 
 def run(max_jobs=None, send=True):
@@ -23,6 +24,9 @@ def run(max_jobs=None, send=True):
     resume = load_resume_text()
     applied = store.apply_decisions()
     print(f"{applied} logged decisions applied.")
+    feedback = build_feedback(cfg)
+    used = sum(1 for line in feedback.splitlines() if line.startswith("- "))
+    print(f"{used} past decisions included in the scoring prompt.")
     adzuna = fetch_jobs(cfg)
     if adzuna.empty:
         raise RuntimeError(
@@ -43,7 +47,7 @@ def run(max_jobs=None, send=True):
         f"{len(unseen)} not seen before, {len(new)} ready to score."
     )
 
-    scored = score_jobs(new, resume, cfg, max_jobs=max_jobs)
+    scored = score_jobs(new, resume, cfg, max_jobs=max_jobs, feedback=feedback)
     saved = store.save_scored(scored)
     print(f"Scored and saved {saved} jobs.")
     if len(new) > 0 and saved == 0:

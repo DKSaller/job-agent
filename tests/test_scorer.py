@@ -46,3 +46,12 @@ def test_user_message_has_location_rule_and_truncates_long_descriptions(cfg):
     assert "Nashville, TN" in msg
     assert "<job_posting>" in msg
     assert "x" * 8001 not in msg
+
+
+def test_user_message_includes_past_decisions_only_when_given(cfg):
+    job = {"title": "Data Analyst", "company": "Acme", "location": "Nashville",
+           "description": "Analyze data."}
+    assert "<past_decisions>" not in _build_user_message("resume", job, cfg)
+    msg = _build_user_message("resume", job, cfg, feedback="- BI Analyst @ Globex")
+    assert "<past_decisions>" in msg
+    assert "- BI Analyst @ Globex" in msg

@@ -89,3 +89,8 @@ boards:
     - "databricks"
   lever:
     - "palantir"
+
+feedback:
+  enabled: true
+  max_examples_each: 8
+  min_examples: 3

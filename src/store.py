@@ -148,3 +148,32 @@ def apply_decisions(path=None):
             updated += cur.rowcount
         conn.commit()
     return updated
+
+
+
+POSITIVE_STATUSES = ("applied", "interview", "offer")
+
+
+def get_feedback_examples(limit_each=8, conn=None):
+    """Recent jobs you applied to (positive) and skipped (negative), newest first.
+
+    Pass an open connection to read a database without modifying it.
+    """
+    own = conn is None
+    if own:
+        conn = _connect()
+    try:
+
+        def fetch(statuses):
+            marks = ",".join("?" for _ in statuses)
+            rows = conn.execute(
+                f"SELECT title, company, note FROM jobs WHERE status IN ({marks}) "
+                "ORDER BY COALESCE(decided_at, first_seen) DESC LIMIT ?",
+                (*statuses, limit_each),
+            ).fetchall()
+            return [{"title": r[0], "company": r[1], "note": r[2]} for r in rows]
+
+        return fetch(POSITIVE_STATUSES), fetch(("skipped",))
+    finally:
+        if own:
+            conn.close()
