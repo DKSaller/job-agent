@@ -21,7 +21,8 @@ from src.scorer import score_jobs
 def run(max_jobs=None, send=True):
     cfg = load_config()
     resume = load_resume_text()
-
+    applied = store.apply_decisions()
+    print(f"{applied} logged decisions applied.")
     adzuna = fetch_jobs(cfg)
     if adzuna.empty:
         raise RuntimeError(

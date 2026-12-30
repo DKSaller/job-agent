@@ -1,3 +1,4 @@
+import csv
 import json
 import sqlite3
 from contextlib import closing
@@ -7,6 +8,8 @@ from pathlib import Path
 import pandas as pd
 
 DB_PATH = Path("data/jobs.sqlite")
+DECISIONS_PATH = Path("data/decisions.csv")
+DECISION_STATUSES = ("applied", "skipped", "interview", "offer", "rejected", "withdrawn")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs (
@@ -26,7 +29,9 @@ CREATE TABLE IF NOT EXISTS jobs (
     reason TEXT,
     status TEXT DEFAULT 'new',
     first_seen TEXT,
-    sent_at TEXT
+    sent_at TEXT,
+    decided_at TEXT,
+    note TEXT
 );
 """
 
@@ -35,6 +40,11 @@ def _connect():
     DB_PATH.parent.mkdir(exist_ok=True)
     conn = sqlite3.connect(DB_PATH)
     conn.execute(SCHEMA)
+    # Older databases predate the decision columns, so add them if missing
+    existing = {row[1] for row in conn.execute("PRAGMA table_info(jobs)")}
+    for column in ("decided_at", "note"):
+        if column not in existing:
+            conn.execute(f"ALTER TABLE jobs ADD COLUMN {column} TEXT")
     return conn
 
 
@@ -113,3 +123,28 @@ def set_status(job_ids, status):
                 (status, sent_at, job_id),
             )
         conn.commit()
+
+
+def apply_decisions(path=None):
+    """Apply your logged decisions (applied, skipped, ...) to the database.
+
+    Rows are applied in file order, so the latest decision for a job wins.
+    Unknown jobs and unknown statuses are ignored. Returns how many rows applied.
+    """
+    path = Path(path) if path else DECISIONS_PATH
+    if not path.exists():
+        return 0
+    updated = 0
+    with closing(_connect()) as conn, path.open(newline="", encoding="utf-8") as f:
+        for row in csv.DictReader(f):
+            status = (row.get("status") or "").strip().lower()
+            job_id = (row.get("job_id") or "").strip()
+            if status not in DECISION_STATUSES or not job_id:
+                continue
+            cur = conn.execute(
+                "UPDATE jobs SET status = ?, decided_at = ?, note = ? WHERE job_id = ?",
+                (status, row.get("decided_at") or None, row.get("note") or None, job_id),
+            )
+            updated += cur.rowcount
+        conn.commit()
+    return updated

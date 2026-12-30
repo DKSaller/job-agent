@@ -1,3 +1,4 @@
+import sqlite3
 import pandas as pd
 import pytest
 
@@ -54,3 +55,48 @@ def test_sent_jobs_are_not_returned_again():
     store.save_scored(pd.DataFrame([scored_row("a"), scored_row("b")]))
     store.set_status(["a"], "sent")
     assert list(store.get_unsent(min_score=55, limit=10)["job_id"]) == ["b"]
+
+
+
+def test_apply_decisions_updates_status_and_latest_row_wins(tmp_path):
+    store.save_scored(pd.DataFrame([scored_row("a"), scored_row("b")]))
+    path = tmp_path / "decisions.csv"
+    path.write_text(
+        "job_id,status,decided_at,note\n"
+        "a,applied,2026-12-10T09:00:00+00:00,sent resume\n"
+        "a,interview,2026-12-12T09:00:00+00:00,\n"
+        "ghost,applied,2026-12-10T09:00:00+00:00,\n"
+        "b,not-a-status,2026-12-10T09:00:00+00:00,\n",
+        encoding="utf-8",
+    )
+    assert store.apply_decisions(path) == 2
+
+    conn = sqlite3.connect(store.DB_PATH)
+    rows = conn.execute("SELECT job_id, status, note FROM jobs ORDER BY job_id").fetchall()
+    conn.close()
+    assert rows == [("a", "interview", None), ("b", "new", None)]
+
+
+def test_skipped_jobs_never_reach_the_digest(tmp_path):
+    store.save_scored(pd.DataFrame([scored_row("a"), scored_row("b")]))
+    path = tmp_path / "decisions.csv"
+    path.write_text(
+        "job_id,status,decided_at,note\na,skipped,2026-12-10T09:00:00+00:00,\n",
+        encoding="utf-8",
+    )
+    store.apply_decisions(path)
+    assert list(store.get_unsent(min_score=55, limit=10)["job_id"]) == ["b"]
+
+
+def test_old_database_gets_the_new_columns():
+    conn = sqlite3.connect(store.DB_PATH)
+    conn.execute("CREATE TABLE jobs (job_id TEXT PRIMARY KEY, title TEXT, status TEXT)")
+    conn.commit()
+    conn.close()
+
+    store.get_seen_ids()  # opens the database through the migration
+
+    conn = sqlite3.connect(store.DB_PATH)
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(jobs)")}
+    conn.close()
+    assert {"decided_at", "note"} <= columns
